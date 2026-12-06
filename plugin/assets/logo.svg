@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#171C28"/>
+      <stop offset="100%" stop-color="#0B0E16"/>
+    </linearGradient>
+    <radialGradient id="glowB" cx="35%" cy="40%" r="48%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowG" cx="68%" cy="42%" r="45%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowA" cx="50%" cy="72%" r="45%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="10" y="10" width="108" height="108" rx="28" fill="url(#bg)" stroke="rgba(255,255,255,0.22)" stroke-width="2.5"/>
+  <rect x="10" y="10" width="108" height="108" rx="28" fill="url(#glowB)"/>
+  <rect x="10" y="10" width="108" height="108" rx="28" fill="url(#glowG)"/>
+  <rect x="10" y="10" width="108" height="108" rx="28" fill="url(#glowA)"/>
+  <rect x="24" y="48" width="80" height="32" rx="16" fill="#0B0D14" fill-opacity="0.88" stroke="rgba(255,255,255,0.34)" stroke-width="2"/>
+  <circle cx="44" cy="64" r="6.5" fill="#60A5FA"/>
+  <circle cx="64" cy="64" r="6.5" fill="#34D399"/>
+  <circle cx="84" cy="64" r="6.5" fill="#F59E0B"/>
+</svg>

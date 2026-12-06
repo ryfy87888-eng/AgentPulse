@@ -1,0 +1,12 @@
+{
+  "name": "agent-pulse",
+  "displayName": "AgentPulse",
+  "description": "Local AI coding usage dashboard for Antigravity (incl. Gemini CLI), Codex, and Claude Code: real-time Codex 5h/7d quota & reset countdown, daily cost & token charts, 20-week activity heatmap, and model breakdown.",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 AgentPulse 面板查看三端 Agent 用量与额度",
+    "统计一下今天和最近 30 天 Antigravity、Codex、Claude Code 的 Token 与估算成本",
+    "查一下我 Codex 的 5 小时和每周剩余额度还有多少"
+  ]
+}

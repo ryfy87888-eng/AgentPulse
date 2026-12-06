@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentPulse</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="island-shell" class="island-shell expanded" data-accent="overview">
+    <!-- Compact Pill (Collapsed State) -->
+    <div id="pill-view" class="pill-view">
+      <div class="pill-brand" id="pill-drag" title="按住左右拖动 · 点击展开">
+        <span class="pulse-orb" id="global-orb"></span>
+      </div>
+      <div class="pill-agents">
+        <button class="pill-chip" data-jump="antigravity" title="点击查看 Antigravity 用量">
+          <span class="dot dot-ag" id="pill-dot-ag"></span>
+          <span class="chip-name">AG</span>
+          <span class="chip-val" id="pill-val-ag">—</span>
+        </button>
+        <span class="pill-sep"></span>
+        <button class="pill-chip" data-jump="codex" title="点击查看 Codex 额度与用量">
+          <span class="dot dot-cx" id="pill-dot-cx"></span>
+          <span class="chip-name">Codex</span>
+          <span class="chip-val" id="pill-val-cx">—</span>
+        </button>
+        <span class="pill-sep"></span>
+        <button class="pill-chip" data-jump="claude" title="点击查看 Claude Code 用量">
+          <span class="dot dot-cc" id="pill-dot-cc"></span>
+          <span class="chip-name">Claude</span>
+          <span class="chip-val" id="pill-val-cc">—</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Expanded Liquid Glass Panel -->
+    <div id="panel-view" class="panel-view">
+      <div class="glass-specular"></div>
+      <div class="glass-aurora" id="glass-aurora"></div>
+
+      <!-- Header & Tabs -->
+      <header class="panel-header" id="panel-drag">
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="overview">
+            <span class="tab-orb"></span>总览
+          </button>
+          <button class="tab-btn" data-tab="antigravity">
+            <span class="dot dot-ag"></span>Antigravity
+          </button>
+          <button class="tab-btn" data-tab="codex">
+            <span class="dot dot-cx"></span>Codex
+          </button>
+          <button class="tab-btn" data-tab="claude">
+            <span class="dot dot-cc"></span>Claude
+          </button>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" id="btn-pin" title="固定展开">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9.8 2.2l4 4-1.5 1.5-1.1-.4-2.3 2.3.5 2-1.2 1.2-2.4-2.4L3 13.2l2.8-2.8-2.4-2.4L4.6 6.8l2 .5 2.3-2.3-.4-1.1 1.3-1.7z"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btn-refresh" title="立即刷新">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/>
+              <path d="M13.5 2.8v2.7h-2.7"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btn-hide" title="隐藏到系统托盘">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M3.5 8h9"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Body -->
+      <main class="panel-body">
+        <!-- Expiry & Reset Reminders -->
+        <section class="reminders-bar" id="reminders-bar"></section>
+
+        <!-- Hero Row: Quota / Window Card + Account Glass Card -->
+        <section class="hero-grid">
+          <div class="glass-card hero-left" id="hero-quota-card"></div>
+          <div class="glass-card hero-right" id="hero-account-card"></div>
+        </section>
+
+        <!-- Compact Efficiency Telemetry Strip -->
+        <section class="metrics-strip" id="metrics-strip"></section>
+
+        <!-- Separate Estimated Row (Cowork, NOT counted in measured totals) -->
+        <section class="estimate-row hidden" id="cowork-estimate-row"></section>
+
+        <!-- Cost & Daily Trend Bar Chart -->
+        <section class="glass-card chart-card">
+          <div class="section-head">
+            <div class="cost-left">
+              <div class="label-xs" id="trend-title">成本估算 (实测)</div>
+              <div class="cost-big" id="metric-30d">$0</div>
+              <div class="label-sub" id="metric-30d-sub">近 30 天</div>
+            </div>
+            <div class="bars-wrap" id="daily-bars"></div>
+            <div class="cost-right">
+              <div class="mode-toggle" id="chart-mode-toggle">
+                <button class="mini-pill active" data-mode="cost">$</button>
+                <button class="mini-pill" data-mode="tokens">Tok</button>
+              </div>
+              <div class="cost-mid" id="metric-1d">$0.00</div>
+              <div class="label-sub">近 1 天</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Token Activity Heatmap -->
+        <section class="glass-card heatmap-card">
+          <div class="heatmap-head">
+            <span class="section-title">Token 活动</span>
+            <div class="heatmap-legend">
+              <span class="legend-text">少</span>
+              <span class="hm-cell lv-0"></span>
+              <span class="hm-cell lv-1"></span>
+              <span class="hm-cell lv-2"></span>
+              <span class="hm-cell lv-3"></span>
+              <span class="hm-cell lv-4"></span>
+              <span class="legend-text">多</span>
+            </div>
+          </div>
+          <div class="heatmap-grid" id="heatmap-grid"></div>
+          <div class="heatmap-months" id="heatmap-months"></div>
+        </section>
+
+        <!-- Bottom Switchable Card: Models Distribution | Top 10 Sessions -->
+        <section class="glass-card models-card">
+          <div class="models-head">
+            <div class="sub-tabs" id="bottom-mode-toggle">
+              <button class="sub-tab active" data-bmode="models">模型分布</button>
+              <button class="sub-tab" data-bmode="sessions">会话排行 Top 10</button>
+            </div>
+            <span class="label-sub" id="models-meta">—</span>
+          </div>
+          <div class="models-list" id="models-list"></div>
+        </section>
+      </main>
+
+      <!-- Footer -->
+      <footer class="panel-footer">
+        <div class="footer-pricing" id="footer-pricing">单价($/1M): —</div>
+        <div class="footer-meta-row">
+          <span class="footer-left" id="footer-updated">更新于 --:--:--</span>
+          <div class="footer-right">
+            <span class="footer-pill">纯本地只读 · 20s 同步</span>
+            <button class="footer-collapse" id="btn-collapse" title="收起为灵动岛">收起</button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Floating Tooltip -->
+  <div id="tooltip" class="tooltip hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentPulse</title>
+  <style>{{CSS}}</style>
+</head>
+<body>
+  <div id="root" class="app-root" data-accent="overview">
+    <div class="aurora-bg" aria-hidden="true"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-pill">
+          <span class="orb-dot" id="global-orb"></span>
+          <span class="brand-title">AgentPulse</span>
+        </div>
+        <span class="brand-sub" id="header-updated">同步中…</span>
+      </div>
+
+      <div class="controls-group">
+        <select id="poll-select" class="ctrl-select" title="自动刷新间隔">
+          <option value="20000" selected>20s 自动</option>
+          <option value="60000">60s 自动</option>
+          <option value="0">手动刷新</option>
+        </select>
+        <button id="btn-ask-ai" class="ctrl-btn hidden" title="将当前用量发给对话分析">分析</button>
+        <button id="btn-refresh" class="ctrl-btn primary" title="立即刷新本地三端数据">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/>
+            <path d="M13.5 2.8v2.7h-2.7"/>
+          </svg>
+          <span>刷新</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Agent Tab Switcher -->
+    <nav class="tab-bar" role="tablist">
+      <button class="tab-btn active" data-tab="overview">
+        <span class="tri-dot"></span><span>总览</span>
+      </button>
+      <button class="tab-btn" data-tab="antigravity">
+        <span class="dot dot-ag" id="tab-dot-ag"></span><span>Antigravity</span>
+        <span class="tab-badge badge-ag" id="tab-badge-ag"></span>
+      </button>
+      <button class="tab-btn" data-tab="codex">
+        <span class="dot dot-cx" id="tab-dot-cx"></span><span>Codex</span>
+        <span class="tab-badge badge-cx" id="tab-badge-cx"></span>
+      </button>
+      <button class="tab-btn" data-tab="claude">
+        <span class="dot dot-cc" id="tab-dot-cc"></span><span>Claude</span>
+        <span class="tab-badge badge-cc" id="tab-badge-cc"></span>
+      </button>
+    </nav>
+
+    <!-- Main Dashboard Grid -->
+    <main class="dashboard" id="dashboard">
+      <!-- Expiry & Reset Reminders -->
+      <section class="reminders-bar" id="reminders-bar"></section>
+
+      <!-- Hero Row -->
+      <section class="hero-grid">
+        <div class="glass-card hero-quota" id="hero-quota"></div>
+        <div class="glass-card hero-account" id="hero-account"></div>
+      </section>
+
+      <!-- Compact Efficiency Telemetry Strip -->
+      <section class="metrics-strip" id="metrics-strip"></section>
+
+      <!-- Separate Estimated Row (Cowork, NOT counted in measured totals) -->
+      <section class="estimate-row hidden" id="cowork-estimate-row"></section>
+
+      <!-- Cost & Daily Bars -->
+      <section class="glass-card chart-card">
+        <div class="chart-layout">
+          <div class="chart-left">
+            <div class="label-xs" id="trend-title">成本估算 (实测)</div>
+            <div class="big-num" id="metric-30d">$0</div>
+            <div class="label-sub">近 30 天</div>
+          </div>
+          <div class="bars-wrap" id="daily-bars"></div>
+          <div class="chart-right">
+            <div class="seg-toggle" id="chart-mode-toggle">
+              <button class="seg-btn active" data-mode="cost">$</button>
+              <button class="seg-btn" data-mode="tokens">Tok</button>
+            </div>
+            <div class="mid-num" id="metric-1d">$0.00</div>
+            <div class="label-sub">近 1 天</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Activity Heatmap + Models / Top 10 Sessions Grid -->
+      <section class="lower-grid">
+        <div class="glass-card heatmap-card">
+          <div class="card-head">
+            <span class="section-title">Token 活动热力图</span>
+            <div class="heatmap-legend">
+              <span class="legend-lbl">少</span>
+              <span class="hm-cell lv-0"></span>
+              <span class="hm-cell lv-1"></span>
+              <span class="hm-cell lv-2"></span>
+              <span class="hm-cell lv-3"></span>
+              <span class="hm-cell lv-4"></span>
+              <span class="legend-lbl">多</span>
+            </div>
+          </div>
+          <div class="heatmap-grid" id="heatmap-grid"></div>
+          <div class="heatmap-months" id="heatmap-months"></div>
+        </div>
+
+        <div class="glass-card models-card">
+          <div class="card-head">
+            <div class="sub-tabs" id="bottom-mode-toggle">
+              <button class="sub-tab active" data-bmode="models">模型分布</button>
+              <button class="sub-tab" data-bmode="sessions">会话排行 Top 10</button>
+            </div>
+            <span class="label-sub" id="models-meta">—</span>
+          </div>
+          <div class="models-list" id="models-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="footer-pricing" id="footer-pricing">单价($/1M): —</div>
+      <div class="footer-meta">
+        <span>纯本地只读 · 零凭据外传</span>
+        <span id="footer-sources">Antigravity · Codex · Claude</span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="tooltip" class="tooltip hidden"></div>
+  <script type="module">{{JS}}</script>
+</body>
+</html>
