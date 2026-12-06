@@ -13,9 +13,9 @@ const {
 } = require('./pricing');
 
 const fileCache = new Map();
-const QUOTA_CACHE_TTL_MS = 5 * 60 * 1000;
-const DISK_CACHE_PATH = path.join(os.tmpdir(), 'agentpulse-claude-quota-cache.json');
-let memQuotaCache = { fetchedAt: 0, raw: null, subscriptionType: null };
+const QUOTA_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min shared cache to avoid Anthropic 429 rate-limits
+const DISK_CACHE_PATH = path.join(os.homedir(), '.agentpulse-claude-quota-cache.json');
+let memQuotaCache = { fetchedAt: 0, cooldownUntilMs: 0, lastStatus: 0, raw: null, subscriptionType: null };
 
 function walkJsonlFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
@@ -45,6 +45,7 @@ function readClaudeOAuthMeta(claudeDir) {
     if (!oa || !oa.accessToken) return null;
     return {
       accessToken: oa.accessToken,
+      expiresAt: Number(oa.expiresAt || 0),
       subscriptionType: oa.subscriptionType || null,
       rateLimitTier: oa.rateLimitTier || null,
     };
@@ -57,7 +58,7 @@ function loadDiskQuotaCache() {
   try {
     if (!fs.existsSync(DISK_CACHE_PATH)) return null;
     const parsed = JSON.parse(fs.readFileSync(DISK_CACHE_PATH, 'utf8'));
-    if (parsed && parsed.raw && typeof parsed.fetchedAt === 'number') return parsed;
+    if (parsed && typeof parsed === 'object') return parsed;
   } catch {}
   return null;
 }
@@ -89,23 +90,29 @@ function fetchClaudeUsageApi(accessToken, timeoutMs = 4500) {
           buf += c;
         });
         res.on('end', () => {
+          const retryAfterHeader = res.headers['retry-after'];
+          const retryAfterSec = retryAfterHeader ? Number(retryAfterHeader) : 0;
           if (res.statusCode >= 200 && res.statusCode < 300) {
             try {
-              resolve(JSON.parse(buf));
+              resolve({ status: res.statusCode, data: JSON.parse(buf), retryAfterSec: 0 });
             } catch {
-              resolve(null);
+              resolve({ status: res.statusCode, data: null, retryAfterSec: 0 });
             }
           } else {
-            resolve(null);
+            resolve({
+              status: res.statusCode || 0,
+              data: null,
+              retryAfterSec: Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : 0,
+            });
           }
         });
       }
     );
     req.on('timeout', () => {
       req.destroy();
-      resolve(null);
+      resolve({ status: 0, data: null, retryAfterSec: 0 });
     });
-    req.on('error', () => resolve(null));
+    req.on('error', () => resolve({ status: 0, data: null, retryAfterSec: 0 }));
     req.end();
   });
 }
@@ -154,9 +161,56 @@ function parseRawQuota(raw, subscriptionType, nowMs, observedAtMs) {
   };
 }
 
-async function fetchLiveClaudeQuota(claudeDir, nowMs) {
-  const oauth = readClaudeOAuthMeta(claudeDir);
+function buildFallbackFromDesktopHistory(desktopInfo, subscriptionType, nowMs, statusNote) {
+  if (!desktopInfo || desktopInfo.lastSampleSd === null || !desktopInfo.lastSampleTs) return null;
+  const ageSec = Math.max(0, Math.floor((nowMs - desktopInfo.lastSampleTs) / 1000));
+  // If last sample is > 5h old, the 5h window has reset to 0% used
+  const fhUsed = ageSec > 5 * 3600 ? 0 : Math.min(100, Math.max(0, Number(desktopInfo.lastSampleFh || 0)));
+  const sdUsed = Math.min(100, Math.max(0, Number(desktopInfo.lastSampleSd || 0)));
+  return {
+    primary: {
+      usedPercent: fhUsed,
+      remainingPercent: Math.max(0, Math.round((100 - fhUsed) * 10) / 10),
+      resetsAt: null,
+      secondsUntilReset: 0,
+      expired: ageSec > 5 * 3600,
+    },
+    secondary: {
+      usedPercent: sdUsed,
+      remainingPercent: Math.max(0, Math.round((100 - sdUsed) * 10) / 10),
+      resetsAt: null,
+      secondsUntilReset: 0,
+      expired: false,
+    },
+    breakdown: [],
+    windowStartedAt: null,
+    windowStartedAtMs: 0,
+    claudeCodePctOfLimit: 0,
+    subscriptionType: subscriptionType || null,
+    observedAtMs: desktopInfo.lastSampleTs,
+    isLocalSnapshot: true,
+    statusNote,
+  };
+}
 
+async function fetchLiveClaudeQuota(claudeDir, nowMs, desktopInfo) {
+  const oauth = readClaudeOAuthMeta(claudeDir);
+  const disk = loadDiskQuotaCache();
+
+  // Merge fresher disk state (shared across Desktop & Antigravity plugin)
+  if (disk) {
+    if ((disk.fetchedAt || 0) > (memQuotaCache.fetchedAt || 0) && disk.raw) {
+      memQuotaCache.fetchedAt = disk.fetchedAt;
+      memQuotaCache.raw = disk.raw;
+      memQuotaCache.subscriptionType = disk.subscriptionType || memQuotaCache.subscriptionType;
+    }
+    if ((disk.cooldownUntilMs || 0) > (memQuotaCache.cooldownUntilMs || 0)) {
+      memQuotaCache.cooldownUntilMs = disk.cooldownUntilMs;
+      memQuotaCache.lastStatus = disk.lastStatus || memQuotaCache.lastStatus;
+    }
+  }
+
+  // 1. Fresh cache hit (within 10 min TTL)
   if (memQuotaCache.raw && nowMs - memQuotaCache.fetchedAt < QUOTA_CACHE_TTL_MS) {
     return parseRawQuota(
       memQuotaCache.raw,
@@ -166,46 +220,78 @@ async function fetchLiveClaudeQuota(claudeDir, nowMs) {
     );
   }
 
-  const disk = loadDiskQuotaCache();
-  if (disk && disk.raw && nowMs - disk.fetchedAt < QUOTA_CACHE_TTL_MS) {
-    memQuotaCache = disk;
-    return parseRawQuota(
-      disk.raw,
-      oauth?.subscriptionType || disk.subscriptionType,
-      nowMs,
-      disk.fetchedAt
-    );
+  // 2. Respect active 429 Retry-After cooldown (never re-poke Anthropic during cooldown!)
+  if (memQuotaCache.cooldownUntilMs && nowMs < memQuotaCache.cooldownUntilMs) {
+    const minsLeft = Math.max(1, Math.ceil((memQuotaCache.cooldownUntilMs - nowMs) / 60000));
+    const note = memQuotaCache.lastStatus === 429
+      ? `API 限流冷却(约${minsLeft}分后自动同步) · 显示本地快照`
+      : `等待同步(约${minsLeft}分) · 显示本地快照`;
+    if (memQuotaCache.raw) {
+      const q = parseRawQuota(memQuotaCache.raw, oauth?.subscriptionType || memQuotaCache.subscriptionType, nowMs, memQuotaCache.fetchedAt);
+      if (q) q.statusNote = note;
+      return q;
+    }
+    return buildFallbackFromDesktopHistory(desktopInfo, oauth?.subscriptionType, nowMs, note);
   }
 
-  if (oauth?.accessToken) {
-    const raw = await fetchClaudeUsageApi(oauth.accessToken);
-    if (raw && (raw.five_hour || raw.seven_day)) {
+  // 3. Skip network call if local CLI OAuth token is expired (avoids wasted 401/429s)
+  if (oauth?.accessToken && (!oauth.expiresAt || oauth.expiresAt > nowMs + 10000)) {
+    const resp = await fetchClaudeUsageApi(oauth.accessToken);
+    if (resp.data && (resp.data.five_hour || resp.data.seven_day)) {
       const entry = {
         fetchedAt: nowMs,
-        raw,
+        cooldownUntilMs: 0,
+        lastStatus: resp.status,
+        raw: resp.data,
         subscriptionType: oauth.subscriptionType || null,
       };
       memQuotaCache = entry;
       saveDiskQuotaCache(entry);
-      return parseRawQuota(raw, entry.subscriptionType, nowMs, nowMs);
+      return parseRawQuota(resp.data, entry.subscriptionType, nowMs, nowMs);
     }
-  }
 
-  const fallback = memQuotaCache.raw ? memQuotaCache : disk;
-  if (fallback && fallback.raw) {
-    memQuotaCache = {
-      ...fallback,
-      fetchedAt: Math.max(fallback.fetchedAt, nowMs - QUOTA_CACHE_TTL_MS + 60000),
+    // Back off cleanly on 429 or transient errors and persist cooldown across processes
+    const backoffSec =
+      resp.status === 429
+        ? Math.max(300, resp.retryAfterSec || 1800)
+        : resp.status === 401
+          ? 600
+          : 180;
+    const entry = {
+      fetchedAt: memQuotaCache.fetchedAt || 0,
+      cooldownUntilMs: nowMs + backoffSec * 1000,
+      lastStatus: resp.status,
+      raw: memQuotaCache.raw || null,
+      subscriptionType: oauth.subscriptionType || memQuotaCache.subscriptionType || null,
     };
-    return parseRawQuota(
-      fallback.raw,
-      oauth?.subscriptionType || fallback.subscriptionType,
-      nowMs,
-      fallback.fetchedAt
-    );
+    memQuotaCache = entry;
+    saveDiskQuotaCache(entry);
+
+    const minsLeft = Math.max(1, Math.ceil(backoffSec / 60));
+    const note =
+      resp.status === 429
+        ? `API 限流冷却(约${minsLeft}分后自动同步) · 显示本地快照`
+        : resp.status === 401
+          ? 'CLI 凭据需续期(运行一次 claude) · 显示本地快照'
+          : '离线本地快照';
+    if (entry.raw) {
+      const q = parseRawQuota(entry.raw, entry.subscriptionType, nowMs, entry.fetchedAt);
+      if (q) q.statusNote = note;
+      return q;
+    }
+    return buildFallbackFromDesktopHistory(desktopInfo, entry.subscriptionType, nowMs, note);
   }
 
-  return null;
+  // 4. Token expired or missing: use cached API snapshot or local desktop plan-usage-history.json
+  const expNote = oauth?.expiresAt && oauth.expiresAt <= nowMs
+    ? 'CLI 凭据已过期(运行一次 claude 自动续期) · 本地快照'
+    : '本地快照';
+  if (memQuotaCache.raw) {
+    const q = parseRawQuota(memQuotaCache.raw, oauth?.subscriptionType || memQuotaCache.subscriptionType, nowMs, memQuotaCache.fetchedAt);
+    if (q) q.statusNote = expNote;
+    return q;
+  }
+  return buildFallbackFromDesktopHistory(desktopInfo, oauth?.subscriptionType, nowMs, expNote);
 }
 
 function detectClaudeDesktopActivity() {
@@ -213,12 +299,13 @@ function detectClaudeDesktopActivity() {
   const claudeDataRoot = path.join(localAppData, 'Claude-Data');
   let latestMs = 0;
   const dailyQuotaDelta = {};
+  let lastSampleFh = null;
   let lastSampleSd = null;
   let lastSampleTs = 0;
 
   try {
     if (!fs.existsSync(claudeDataRoot)) {
-      return { latestMs: 0, dailyQuotaDelta, lastSampleSd, lastSampleTs };
+      return { latestMs: 0, dailyQuotaDelta, lastSampleFh, lastSampleSd, lastSampleTs };
     }
     for (const ent of fs.readdirSync(claudeDataRoot, { withFileTypes: true })) {
       if (!ent.isDirectory()) continue;
@@ -245,6 +332,7 @@ function detectClaudeDesktopActivity() {
             if (!t) continue;
             if (t >= lastSampleTs) {
               lastSampleTs = t;
+              lastSampleFh = fh;
               lastSampleSd = sd;
             }
             const dateKey = toLocalDateKey(t);
@@ -266,7 +354,7 @@ function detectClaudeDesktopActivity() {
       } catch {}
     }
   } catch {}
-  return { latestMs, dailyQuotaDelta, lastSampleSd, lastSampleTs };
+  return { latestMs, dailyQuotaDelta, lastSampleFh, lastSampleSd, lastSampleTs };
 }
 
 function cleanProjectDirName(filePath) {
@@ -422,7 +510,8 @@ async function collectClaude(now = new Date()) {
   const files = walkJsonlFiles(path.join(claudeDir, 'projects'));
 
   const nowMs = now.getTime();
-  const liveQuota = await fetchLiveClaudeQuota(claudeDir, nowMs);
+  const desktopInfo = detectClaudeDesktopActivity();
+  const liveQuota = await fetchLiveClaudeQuota(claudeDir, nowMs, desktopInfo);
 
   const fiveHoursAgo = nowMs - 5 * 3600 * 1000;
   const oneDayAgo = nowMs - 24 * 3600 * 1000;
@@ -593,11 +682,10 @@ async function collectClaude(now = new Date()) {
     }
   }
 
-  const desktopInfo = detectClaudeDesktopActivity();
   const desktopActivityMs = desktopInfo.latestMs;
   const dailyQuotaDelta = { ...desktopInfo.dailyQuotaDelta };
 
-  if (liveQuota?.secondary && !liveQuota.secondary.expired && desktopInfo.lastSampleSd !== null) {
+  if (liveQuota?.secondary && !liveQuota.secondary.expired && !liveQuota.isLocalSnapshot && desktopInfo.lastSampleSd !== null) {
     const curSd = liveQuota.secondary.usedPercent;
     const prevSd = desktopInfo.lastSampleSd;
     const liveDelta = curSd >= prevSd ? curSd - prevSd : curSd;
@@ -693,7 +781,7 @@ async function collectClaude(now = new Date()) {
     lastActivityMs: effectiveLastMs || null,
     account: {
       plan: 'Claude',
-      detail: '5h + 7d 实时额度 · 含 Cowork 全口径',
+      detail: liveQuota?.statusNote || '5h + 7d 实时额度 · 含 Cowork 全口径',
       badge: 'Claude',
       sessions: files.length,
       activeModel: lastModel || settingsModel || (models[0] ? models[0].label : '—'),
