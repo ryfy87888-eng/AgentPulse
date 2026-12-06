@@ -24,7 +24,7 @@
 
 仅需系统已安装 **Node.js 20+**，Windows / macOS / Linux 通用：
 
-1. 前往本仓库右侧 **[Releases](https://github.com/ryfy8788-eng/AgentPulse/releases/latest)** 下载 **`AgentPulse-Plugin.zip`**（约 `217 KB`，已预打包全部依赖，无需 `npm install`）；
+1. 前往本仓库右侧 **[Releases](https://github.com/ryfy87888-eng/AgentPulse/releases/latest)** 下载 **`AgentPulse-Plugin.zip`**（约 `217 KB`，已预打包全部依赖，无需 `npm install`）；
 2. 解压出 `agent-pulse` 文件夹，放到你的 Antigravity 插件目录：
    - **Windows**：`C:\Users\<你的用户名>\.gemini\config\plugins\agent-pulse\`
    - **macOS / Linux**：`~/.gemini/config/plugins/agent-pulse/`
